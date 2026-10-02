@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>AI App Tester</title>
+
+    <link
+        rel="stylesheet"
+        href="/static/styles.css"
+    >
+</head>
+
+<body>
+
+    <main class="container">
+
+        <header>
+            <p class="eyebrow">
+                AI EXPLORATORY QA
+            </p>
+
+            <h1>AI App Tester</h1>
+
+            <p class="subtitle">
+                Enter a web application URL.
+                The AI reads the available pages, tests navigation and form flows,
+                and reports bugs, improvements, and what it could not test.
+            </p>
+        </header>
+
+
+        <section id="login-panel" class="run-panel hidden">
+            <form id="login-form">
+                <label for="access-code">Deployment access code</label>
+                <div class="run-row">
+                    <input id="access-code" type="password" autocomplete="current-password" required>
+                    <button type="submit">Sign in</button>
+                </div>
+                <p id="login-status" class="status"></p>
+            </form>
+        </section>
+
+        <section class="run-panel">
+
+            <label for="target-url">
+                Application URL
+            </label>
+
+            <div class="run-row">
+
+                <input
+                    id="target-url"
+                    type="url"
+                    placeholder="https://example.com"
+                >
+
+                <button id="run-button">
+                    Run AI Test
+                </button>
+                <button id="demo-button" type="button">Test built-in demo</button>
+
+            </div>
+
+            <div class="dev-options">
+
+                <label>
+                    <input
+                        id="quick-mode"
+                        type="checkbox"
+                    >
+                    Quick mode — navigation only
+                </label>
+
+            </div>
+
+            <p
+                id="status"
+                class="status"
+            ></p>
+
+        </section>
+        
+        <section
+    id="progress-panel"
+    class="progress-panel hidden"
+>
+
+    <div class="progress-header">
+
+        <div>
+            <p class="progress-eyebrow">
+                TESTING PROGRESS
+            </p>
+
+            <h2 id="progress-title">
+                Exploring application
+            </h2>
+        </div>
+
+        <strong id="progress-count">
+            0 / 0
+        </strong>
+
+    </div>
+
+
+    <div class="progress-track">
+
+        <div
+            id="progress-bar"
+            class="progress-bar"
+        ></div>
+
+    </div>
+
+
+    <div
+        id="progress-list"
+        class="progress-list"
+    ></div>
+
+</section>
+
+        <section
+            id="results"
+            class="results hidden"
+        >
+
+            <div class="summary-grid">
+
+                <div class="summary-card">
+                    <span class="summary-label">
+                        Scenarios
+                    </span>
+
+                    <strong id="scenario-count">
+                        0
+                    </strong>
+                </div>
+
+                <div class="summary-card">
+                    <span class="summary-label">
+                        Coverage
+                    </span>
+
+                    <strong id="coverage-count">
+                        0
+                    </strong>
+                </div>
+
+                <div class="summary-card">
+                    <span class="summary-label">
+                        Bugs
+                    </span>
+
+                    <strong id="bug-count">
+                        0
+                    </strong>
+                </div>
+
+                <div class="summary-card">
+                    <span class="summary-label">
+                        Improvements
+                    </span>
+
+                    <strong id="improvement-count">
+                        0
+                    </strong>
+                </div>
+
+            </div>
+
+
+            <section class="coverage-section">
+
+                <h2>Completed assessments</h2>
+                <p>Untested or inconclusive areas are not passes. This prototype explores a limited number of pages.</p>
+                <ul id="assessment-outcomes"></ul>
+
+                <div
+                    id="coverage-list"
+                    class="coverage-list"
+                ></div>
+
+            </section>
+
+
+            <section>
+
+                <div class="section-header">
+
+                    <h2>Findings</h2>
+
+                    <div
+    id="finding-filters"
+    class="finding-filters"
+>
+    <button
+        class="filter-button active"
+        data-filter="all"
+    >
+        All
+        <span id="filter-all-count">0</span>
+    </button>
+
+    <button
+        class="filter-button"
+        data-filter="bug"
+    >
+        Bugs
+        <span id="filter-bug-count">0</span>
+    </button>
+
+    <button
+        class="filter-button"
+        data-filter="improvement"
+    >
+        Improvements
+        <span id="filter-improvement-count">0</span>
+    </button>
+</div>
+
+                    <a
+                        id="report-link"
+                        href="#"
+                        target="_blank"
+                        class="report-link"
+                    >
+                        Open report
+                    </a>
+
+                </div>
+
+                <div id="findings"></div>
+
+            </section>
+
+        </section>
+
+    </main>
+
+
+    <script src="/static/app.js"></script>
+
+</body>
+</html>

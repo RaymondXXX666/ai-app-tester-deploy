@@ -1,0 +1,37 @@
+# Proposed resources; review account pricing before applying this Blueprint.
+services:
+  - type: web
+    name: ai-app-tester-backend
+    runtime: docker
+    region: singapore
+    plan: 1c-2g
+    numInstances: 1
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    disk:
+      name: tester-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        sync: false
+      - key: APP_ACCESS_KEY
+        generateValue: true
+      - key: APP_ENV
+        value: production
+      - key: DATA_DIR
+        value: /data
+      - key: BROWSER_HEADLESS
+        value: "true"
+      - key: BROWSER_CHANNEL
+        value: ""
+      - key: RUN_TIMEOUT_SECONDS
+        value: "900"
+      - key: MAX_PENDING_RUNS
+        value: "3"
+      - key: ALLOWED_TARGET_URLS
+        value: ""

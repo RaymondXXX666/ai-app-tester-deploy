@@ -1,0 +1,457 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family:
+        Inter,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+
+    background: #f7f7f8;
+    color: #18181b;
+}
+
+.container {
+    width: min(1100px, calc(100% - 40px));
+    margin: 0 auto;
+    padding: 70px 0 100px;
+}
+
+header {
+    margin-bottom: 36px;
+}
+
+.eyebrow {
+    margin: 0 0 12px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #71717a;
+}
+
+h1 {
+    margin: 0;
+    font-size: 48px;
+    letter-spacing: -0.04em;
+}
+
+.subtitle {
+    max-width: 700px;
+    margin: 18px 0 0;
+    line-height: 1.6;
+    color: #52525b;
+}
+
+.run-panel {
+    background: white;
+    border: 1px solid #e4e4e7;
+    border-radius: 16px;
+    padding: 24px;
+}
+
+.run-panel label {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.run-row {
+    display: flex;
+    gap: 12px;
+}
+
+input[type="url"] {
+    flex: 1;
+    min-width: 0;
+
+    padding: 13px 14px;
+
+    border: 1px solid #d4d4d8;
+    border-radius: 9px;
+
+    font-size: 15px;
+}
+
+input[type="url"]:focus {
+    outline: 2px solid #18181b;
+    outline-offset: 1px;
+}
+
+button {
+    border: 0;
+    border-radius: 9px;
+
+    padding: 0 22px;
+
+    background: #18181b;
+    color: white;
+
+    font-size: 14px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+.dev-options {
+    margin-top: 14px;
+}
+
+.dev-options label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    color: #71717a;
+    font-weight: 400;
+}
+
+.status {
+    margin: 16px 0 0;
+    color: #52525b;
+}
+
+.status.error {
+    color: #b91c1c;
+}
+
+.hidden {
+    display: none;
+}
+
+.results {
+    margin-top: 34px;
+}
+
+.summary-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(4, 1fr);
+    gap: 14px;
+}
+
+.summary-card {
+    background: white;
+    border: 1px solid #e4e4e7;
+    border-radius: 14px;
+    padding: 20px;
+}
+
+.summary-label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: #71717a;
+}
+
+.summary-card strong {
+    font-size: 30px;
+}
+
+.coverage-section {
+    margin: 36px 0;
+}
+
+h2 {
+    margin: 0 0 16px;
+    font-size: 21px;
+}
+
+.coverage-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.coverage-chip {
+    padding: 7px 11px;
+
+    background: white;
+    border: 1px solid #e4e4e7;
+    border-radius: 999px;
+
+    font-size: 13px;
+}
+
+.section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.report-link {
+    font-size: 14px;
+    color: #52525b;
+}
+
+.finding-card {
+    margin-bottom: 14px;
+
+    background: white;
+    border: 1px solid #e4e4e7;
+    border-radius: 14px;
+
+    overflow: hidden;
+}
+
+.finding-header {
+    padding: 20px;
+
+    cursor: pointer;
+}
+
+.finding-topline {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+
+    margin-bottom: 10px;
+}
+
+.finding-id {
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.badge {
+    padding: 4px 8px;
+    border-radius: 999px;
+
+    background: #f4f4f5;
+
+    font-size: 12px;
+    text-transform: capitalize;
+}
+
+.badge.high {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.badge.medium {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.badge.low {
+    background: #e0f2fe;
+    color: #075985;
+}
+
+.finding-title {
+    margin: 0;
+    font-size: 18px;
+}
+
+.finding-details {
+    display: none;
+
+    border-top: 1px solid #e4e4e7;
+    padding: 20px;
+}
+
+.finding-card.open
+.finding-details {
+    display: block;
+}
+
+.detail-block {
+    margin-bottom: 22px;
+}
+
+.detail-block h3 {
+    margin: 0 0 7px;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #71717a;
+}
+
+.detail-block p,
+.detail-block li {
+    line-height: 1.55;
+}
+
+.screenshot {
+    display: block;
+    max-width: 100%;
+    margin-top: 12px;
+
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+}
+
+@media (max-width: 700px) {
+
+    h1 {
+        font-size: 38px;
+    }
+
+    .run-row {
+        flex-direction: column;
+    }
+
+    button {
+        min-height: 46px;
+    }
+
+    .summary-grid {
+        grid-template-columns:
+            repeat(2, 1fr);
+    }
+}
+
+.progress-panel {
+    margin-top: 24px;
+
+    background: white;
+    border: 1px solid #e4e4e7;
+    border-radius: 16px;
+
+    padding: 24px;
+}
+
+.progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+
+    gap: 20px;
+}
+
+.progress-eyebrow {
+    margin: 0 0 6px;
+
+    font-size: 11px;
+    font-weight: 700;
+
+    letter-spacing: 0.12em;
+
+    color: #71717a;
+}
+
+.progress-header h2 {
+    margin: 0;
+}
+
+#progress-count {
+    font-size: 22px;
+}
+
+.progress-track {
+    height: 8px;
+
+    margin-top: 20px;
+
+    background: #e4e4e7;
+
+    border-radius: 999px;
+
+    overflow: hidden;
+}
+
+.progress-bar {
+    width: 0%;
+    height: 100%;
+
+    background: #18181b;
+
+    transition:
+        width 0.3s ease;
+}
+
+.progress-list {
+    margin-top: 20px;
+
+    display: grid;
+
+    gap: 8px;
+}
+
+.progress-item {
+    display: flex;
+    align-items: center;
+
+    gap: 10px;
+
+    padding: 10px 12px;
+
+    border-radius: 8px;
+
+    color: #71717a;
+}
+
+.progress-item.active {
+    background: #f4f4f5;
+    color: #18181b;
+
+    font-weight: 600;
+}
+
+.progress-item.done {
+    color: #166534;
+}
+
+.progress-icon {
+    width: 24px;
+
+    text-align: center;
+
+    font-weight: 700;
+}
+
+.finding-filters {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.filter-button {
+    padding: 7px 12px;
+
+    border: 1px solid #d4d4d8;
+    border-radius: 999px;
+
+    background: white;
+    color: #52525b;
+
+    font-size: 13px;
+    font-weight: 500;
+
+    cursor: pointer;
+}
+
+.filter-button:hover {
+    background: #f4f4f5;
+}
+
+.filter-button.active {
+    background: #18181b;
+    color: white;
+    border-color: #18181b;
+}
+
+.filter-button span {
+    margin-left: 4px;
+    opacity: 0.75;
+}
+
+.empty-state {
+    padding: 28px;
+
+    border: 1px dashed #d4d4d8;
+    border-radius: 14px;
+
+    color: #71717a;
+
+    text-align: center;
+}

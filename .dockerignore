@@ -1,0 +1,12 @@
+**
+!requirements.txt
+!scripts/
+!scripts/start_server.py
+!tester/
+!tester/**
+!target_app/
+!target_app/**
+**/__pycache__
+**/*.pyc
+**/.env*
+**/.vscode

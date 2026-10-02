@@ -1,0 +1,946 @@
+let currentFindings = [];
+let activeFindingFilter = "all";
+
+document
+    .getElementById(
+        "finding-filters"
+    )
+    .addEventListener(
+        "click",
+        event => {
+
+            const button =
+                event.target.closest(
+                    ".filter-button"
+                );
+
+            if (!button) {
+                return;
+            }
+
+            activeFindingFilter =
+                button.dataset.filter;
+
+            setActiveFilterButton(
+                activeFindingFilter
+            );
+
+            renderFindings();
+        }
+    );
+
+const progressPanel =
+    document.getElementById(
+        "progress-panel"
+    );
+
+const progressCount =
+    document.getElementById(
+        "progress-count"
+    );
+
+const progressBar =
+    document.getElementById(
+        "progress-bar"
+    );
+
+const progressList =
+    document.getElementById(
+        "progress-list"
+    );
+
+const progressTitle =
+    document.getElementById(
+        "progress-title"
+    );
+
+const runButton =
+    document.getElementById("run-button");
+
+const urlInput =
+    document.getElementById("target-url");
+
+const quickMode =
+    document.getElementById("quick-mode");
+
+const statusEl =
+    document.getElementById("status");
+
+const resultsEl =
+    document.getElementById("results");
+
+const findingsEl =
+    document.getElementById("findings");
+
+const coverageList =
+    document.getElementById("coverage-list");
+
+
+runButton.addEventListener(
+    "click",
+    runTest
+);
+
+
+async function runTest(targetOverride) {
+
+    const url = typeof targetOverride === "string" ? targetOverride : urlInput.value.trim();
+
+    if (!url) {
+
+        setStatus(
+            "Please enter an application URL.",
+            true
+        );
+
+        return;
+    }
+
+    runButton.disabled = true;
+    demoButton.disabled = true;
+
+    resultsEl.classList.add(
+        "hidden"
+    );
+
+    progressPanel.classList.remove(
+        "hidden"
+    );
+
+    resetProgress();
+
+    setStatus(
+        "Starting AI tester..."
+    );
+
+
+    const payload = {
+        url: url
+    };
+
+
+    if (quickMode.checked) {
+
+        payload.risk_areas = [
+            "navigation"
+        ];
+
+        payload.max_scenarios = 1;
+    }
+
+
+    try {
+
+        const startResponse =
+            await fetch(
+                "/api/tests/start",
+                {
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type":
+                            "application/json"
+                    },
+
+                    body:
+                        JSON.stringify(
+                            payload
+                        )
+                }
+            );
+
+
+        const startData =
+            await startResponse.json();
+
+
+        if (!startResponse.ok) {
+            if (startResponse.status === 401) showLogin();
+            throw new Error(
+                startData.detail
+                || "Unable to start test."
+            );
+        }
+
+
+        sessionStorage.setItem("testerLastRun", startData.run_id);
+        const result = await pollTestRun(startData.run_id);
+        sessionStorage.removeItem("testerLastRun");
+
+
+        renderResults(
+            result
+        );
+
+
+        setStatus(
+            "Testing complete."
+        );
+
+
+    } catch (error) {
+
+        setStatus(
+            error.message,
+            true
+        );
+
+
+    } finally {
+
+        runButton.disabled = false;
+        demoButton.disabled = false;
+    }
+}
+
+
+function renderResults(data) {
+
+    document.getElementById(
+        "scenario-count"
+    ).textContent =
+        data.summary.scenarios_executed;
+
+    document.getElementById(
+        "coverage-count"
+    ).textContent =
+        `${data.summary.risk_areas_covered} / ${
+        data.summary.risks_assessed ?? data.summary.scenarios_executed
+    }`;
+
+    document.getElementById(
+        "bug-count"
+    ).textContent =
+        data.summary.bugs;
+
+    document.getElementById(
+        "improvement-count"
+    ).textContent =
+        data.summary.improvements;
+
+
+    coverageList.innerHTML = "";
+
+    for (const risk of data.coverage) {
+
+        const chip =
+            document.createElement("span");
+
+        chip.className =
+            "coverage-chip";
+
+        chip.textContent =
+            formatRisk(risk);
+
+        coverageList.appendChild(
+            chip
+        );
+    }
+
+
+    const outcomes = document.getElementById("assessment-outcomes");
+    outcomes.innerHTML = "";
+    for (const outcome of data.outcomes || []) {
+        const item = document.createElement("li");
+        const label = outcome.status === "completed"
+            ? (outcome.hypothesis_result === "confirmed_issue" ? "Issue found" : "No issue observed")
+            : (outcome.status === "not_tested" ? "Not tested" : "Inconclusive");
+        item.textContent = `${formatRisk(outcome.risk_area)} — ${label}: ${outcome.reason || ""}`;
+        outcomes.appendChild(item);
+    }
+
+    currentFindings = data.findings;
+    activeFindingFilter = "all";
+
+    updateFindingFilterCounts();
+    setActiveFilterButton("all");
+    renderFindings();
+
+
+    const reportLink =
+        document.getElementById(
+            "report-link"
+        );
+
+    reportLink.href =
+        data.report.markdown;
+
+
+    resultsEl.classList.remove(
+        "hidden"
+    );
+}
+
+function renderFindings() {
+
+    findingsEl.innerHTML = "";
+
+    const filteredFindings =
+        currentFindings.filter(
+            finding => {
+
+                if (
+                    activeFindingFilter
+                    === "all"
+                ) {
+                    return true;
+                }
+
+                return (
+                    finding.type
+                    === activeFindingFilter
+                );
+            }
+        );
+
+    for (
+        const finding
+        of filteredFindings
+    ) {
+        findingsEl.appendChild(
+            createFindingCard(
+                finding
+            )
+        );
+    }
+
+    if (
+        filteredFindings.length
+        === 0
+    ) {
+        findingsEl.innerHTML = `
+            <div class="empty-state">
+                No findings in this category.
+            </div>
+        `;
+    }
+}
+
+function updateFindingFilterCounts() {
+
+    const bugs =
+        currentFindings.filter(
+            finding =>
+                finding.type === "bug"
+        ).length;
+
+    const improvements =
+        currentFindings.filter(
+            finding =>
+                finding.type === "improvement"
+        ).length;
+
+    document.getElementById(
+        "filter-all-count"
+    ).textContent =
+        currentFindings.length;
+
+    document.getElementById(
+        "filter-bug-count"
+    ).textContent =
+        bugs;
+
+    document.getElementById(
+        "filter-improvement-count"
+    ).textContent =
+        improvements;
+}
+
+
+function createFindingCard(finding) {
+
+    const card =
+        document.createElement("article");
+
+    card.className =
+        "finding-card";
+
+
+    const header =
+        document.createElement("div");
+
+    header.className =
+        "finding-header";
+
+
+    header.innerHTML = `
+        <div class="finding-topline">
+            <span class="finding-id">
+                ${escapeHtml(finding.id)}
+            </span>
+
+            <span class="badge">
+                ${escapeHtml(finding.type)}
+            </span>
+
+            <span class="badge ${escapeHtml(
+                finding.severity
+            )}">
+                ${escapeHtml(finding.severity)}
+            </span>
+
+            <span class="badge">
+                ${escapeHtml(finding.confidence)}
+                confidence
+            </span>
+        </div>
+
+        <h3 class="finding-title">
+            ${escapeHtml(
+                finding.title || "Untitled finding"
+            )}
+        </h3>
+    `;
+
+
+    const details =
+        document.createElement("div");
+
+    details.className =
+        "finding-details";
+
+
+    details.innerHTML = `
+        ${detailBlock(
+            "Expected behavior",
+            finding.expected_behavior
+        )}
+
+        ${detailBlock(
+            "Observed behavior",
+            finding.observed_behavior
+        )}
+
+        ${detailBlock(
+            "Reasoning",
+            finding.reasoning
+        )}
+
+        ${reproductionBlock(
+            finding.reproduction_steps
+        )}
+
+        ${evidenceBlock(
+            finding.runtime_evidence
+        )}
+
+        ${detailBlock(
+            "Suggested fix",
+            finding.suggested_fix
+        )}
+
+        ${
+            finding.screenshot_url
+            ? `
+                <div class="detail-block">
+                    <h3>Screenshot</h3>
+
+                    <img
+                        class="screenshot"
+                        src="${escapeHtml(
+                            finding.screenshot_url
+                        )}"
+                        alt="Finding evidence screenshot"
+                    >
+                </div>
+            `
+            : ""
+        }
+    `;
+
+
+    header.addEventListener(
+        "click",
+        () => {
+            card.classList.toggle(
+                "open"
+            );
+        }
+    );
+
+
+    card.appendChild(header);
+    card.appendChild(details);
+
+    return card;
+}
+
+
+function detailBlock(
+    title,
+    content
+) {
+
+    if (!content) {
+        return "";
+    }
+
+    return `
+        <div class="detail-block">
+            <h3>
+                ${escapeHtml(title)}
+            </h3>
+
+            <p>
+                ${escapeHtml(content)}
+            </p>
+        </div>
+    `;
+}
+
+
+function reproductionBlock(actions) {
+
+    if (
+        !actions
+        || actions.length === 0
+    ) {
+        return "";
+    }
+
+    const items =
+        actions
+        .map(
+            action => `
+                <li>
+                    ${escapeHtml(
+                        describeAction(action)
+                    )}
+                </li>
+            `
+        )
+        .join("");
+
+    return `
+        <div class="detail-block">
+            <h3>
+                Reproduction steps
+            </h3>
+
+            <ol>
+                ${items}
+            </ol>
+        </div>
+    `;
+}
+
+
+function evidenceBlock(evidence) {
+
+    if (
+        !evidence
+        || evidence.length === 0
+    ) {
+        return "";
+    }
+
+    const items =
+        evidence
+        .map(
+            item => `
+                <li>
+                    <strong>
+                        ${escapeHtml(item.kind)}
+                    </strong>:
+                    ${escapeHtml(item.message)}
+                </li>
+            `
+        )
+        .join("");
+
+    return `
+        <div class="detail-block">
+            <h3>
+                Runtime evidence
+            </h3>
+
+            <ul>
+                ${items}
+            </ul>
+        </div>
+    `;
+}
+
+
+function describeAction(action) {
+
+    const target =
+        action.target?.name;
+
+    if (action.action === "fill") {
+
+        return (
+            `Fill "${target}" with ` +
+            `"${action.value}"`
+        );
+    }
+
+    if (action.action === "click") {
+
+        return `Click "${target}"`;
+    }
+
+    if (action.action === "press") {
+
+        return (
+            `Press "${action.key}" on ` +
+            `"${target}"`
+        );
+    }
+
+    if (action.action === "select") {
+
+        return (
+            `Select "${action.value}" in ` +
+            `"${target}"`
+        );
+    }
+
+    if (action.action === "navigate") {
+
+        return (
+            `Navigate to ${action.url}`
+        );
+    }
+
+    if (action.action === "stop") {
+
+        return "Observe final state";
+    }
+
+    return action.action;
+}
+
+
+function formatRisk(value) {
+
+    return value
+        .replaceAll("_", " ")
+        .replace(
+            /\b\w/g,
+            char => char.toUpperCase()
+        );
+}
+
+
+function setStatus(
+    message,
+    isError = false
+) {
+
+    statusEl.textContent =
+        message;
+
+    statusEl.classList.toggle(
+        "error",
+        isError
+    );
+}
+
+
+function escapeHtml(value) {
+
+    if (value === null
+        || value === undefined) {
+
+        return "";
+    }
+
+    return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+}
+
+async function pollTestRun(
+    runId
+) {
+
+    while (true) {
+
+        const response =
+            await fetch(
+                `/api/tests/${runId}`
+            );
+
+
+        const run =
+            await response.json();
+
+
+        if (!response.ok) {
+            if (response.status === 401) showLogin();
+            if (response.status === 404) sessionStorage.removeItem("testerLastRun");
+            throw new Error(
+                run.detail
+                || "Unable to read test progress."
+            );
+        }
+
+
+        renderProgress(run);
+
+
+        if (
+            run.status
+            === "completed"
+        ) {
+
+            return run.result;
+        }
+
+
+        if (
+            run.status
+            === "failed"
+        ) {
+
+            sessionStorage.removeItem("testerLastRun");
+            throw new Error(
+                run.error
+                || "AI test failed."
+            );
+        }
+
+
+        await sleep(800);
+    }
+}
+
+function sleep(milliseconds) {
+
+    return new Promise(
+        resolve =>
+            setTimeout(
+                resolve,
+                milliseconds
+            )
+    );
+}
+
+function renderProgress(run) {
+
+    const completed =
+        run.completed_scenarios;
+
+    const total =
+        run.total_scenarios;
+
+
+    progressCount.textContent =
+        `${completed} / ${total}`;
+
+
+    const percentage =
+        total > 0
+        ? (
+            completed
+            / total
+        ) * 100
+        : 0;
+
+
+    progressBar.style.width =
+        `${percentage}%`;
+
+
+    if (
+        run.current_risk_area
+    ) {
+
+        progressTitle.textContent =
+            `Testing ${formatRisk(
+                run.current_risk_area
+            )}`;
+
+    } else if (
+        run.status === "completed"
+    ) {
+
+        progressTitle.textContent =
+            "Testing complete";
+
+    } else {
+
+        progressTitle.textContent =
+            run.message
+            || "Exploring application";
+    }
+
+
+    progressList.innerHTML = "";
+
+
+    for (
+        const risk
+        of run.risk_areas
+    ) {
+
+        const item =
+            document.createElement(
+                "div"
+            );
+
+
+        const isDone =
+            run.completed_risks
+                .includes(risk);
+
+
+        const isActive =
+            risk
+            === run.current_risk_area
+            && !isDone;
+
+
+        item.className =
+            "progress-item";
+
+
+        if (isDone) {
+
+            item.classList.add(
+                "done"
+            );
+
+        } else if (isActive) {
+
+            item.classList.add(
+                "active"
+            );
+        }
+
+
+        let icon = "○";
+        const outcome = run.outcomes?.[risk];
+        const limited = outcome && outcome.status !== "completed";
+
+        if (isDone) {
+            icon = limited ? "—" : "✓";
+        } else if (isActive) {
+            icon = "→";
+        }
+
+
+        item.innerHTML = `
+            <span class="progress-icon">
+                ${icon}
+            </span>
+
+            <span>
+                ${escapeHtml(
+                    formatRisk(risk)
+                )}${limited ? " (" + escapeHtml(outcome.status.replaceAll("_", " ")) + ")" : ""}
+            </span>
+        `;
+
+
+        progressList.appendChild(
+            item
+        );
+    }
+
+
+    setStatus(
+        run.message
+        || "Testing..."
+    );
+}
+
+function resetProgress() {
+
+    progressCount.textContent =
+        "0 / 0";
+
+    progressBar.style.width =
+        "0%";
+
+    progressList.innerHTML =
+        "";
+
+    progressTitle.textContent =
+        "Exploring application";
+}
+
+function setActiveFilterButton(
+    filter
+) {
+
+    const buttons =
+        document.querySelectorAll(
+            ".filter-button"
+        );
+
+    for (
+        const button
+        of buttons
+    ) {
+        button.classList.toggle(
+            "active",
+            button.dataset.filter
+                === filter
+        );
+    }
+}
+
+const demoButton = document.getElementById("demo-button");
+const loginPanel = document.getElementById("login-panel");
+demoButton.addEventListener("click", () => runTest("demo"));
+
+function showLogin() {
+    loginPanel.classList.remove("hidden");
+}
+
+document.getElementById("login-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const input = document.getElementById("access-code");
+    const message = document.getElementById("login-status");
+    try {
+        const response = await fetch("/api/login", {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({access_code: input.value}),
+        });
+        input.value = "";
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "Sign-in failed.");
+        loginPanel.classList.add("hidden");
+        message.textContent = "";
+        setStatus("Signed in. Enter an application URL or test the built-in demo.");
+        await restoreRun();
+    } catch (error) {
+        message.textContent = error.message;
+    }
+});
+
+async function restoreRun() {
+    const runId = sessionStorage.getItem("testerLastRun");
+    if (!runId) return;
+    runButton.disabled = true;
+    demoButton.disabled = true;
+    progressPanel.classList.remove("hidden");
+    try {
+        renderResults(await pollTestRun(runId));
+        sessionStorage.removeItem("testerLastRun");
+        setStatus("Testing complete.");
+    } catch (error) {
+        setStatus(error.message, true);
+    } finally {
+        runButton.disabled = false;
+        demoButton.disabled = false;
+    }
+}
+
+async function initializeDeployment() {
+    try {
+        const response = await fetch("/api/config");
+        if (!response.ok) throw new Error("Unable to reach the tester backend.");
+        const config = await response.json();
+        if (!config.authenticated) showLogin();
+        else await restoreRun();
+    } catch (error) {
+        setStatus(error.message, true);
+    }
+}
+initializeDeployment();
