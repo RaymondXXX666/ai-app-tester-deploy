@@ -28,7 +28,9 @@ ARTIFACT_DIR = ARTIFACT_ROOT
 
 class BrowserSession:
 
-    def __init__(self, artifact_dir: Path | None = None):
+    def __init__(self, artifact_dir: Path | None = None, target_url: str = ""):
+        self.target_url = target_url
+        self.proxy = None
         self.artifact_dir = Path(artifact_dir) if artifact_dir else ARTIFACT_DIR
         self.artifact_dir.mkdir(parents=True, exist_ok=True)
         self.playwright: Playwright | None = None
@@ -50,6 +52,12 @@ class BrowserSession:
         channel = os.getenv("BROWSER_CHANNEL", "chrome" if sys.platform == "darwin" else "")
         if channel:
             launch_options["channel"] = channel
+        if settings.PRODUCTION and settings.PUBLIC_TRIAL:
+            from tester.backend.public_network import PublicProxy
+            from tester.backend.access import matches_scope
+            self.proxy = PublicProxy(allow_demo=matches_scope(self.target_url, settings.DEMO_URL))
+            launch_options["proxy"] = {"server": await self.proxy.start(), "bypass": "<-loopback>"}
+            launch_options["args"] = ["--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
         self.browser = await self.playwright.chromium.launch(**launch_options)
 
         self.context = await self.browser.new_context(
@@ -208,6 +216,8 @@ class BrowserSession:
             depth=8,
             boxes=True,
         )
+        if settings.PUBLIC_TRIAL and len(snapshot) > 30000:
+            snapshot = snapshot[:30000] + "\n[Snapshot truncated to the public trial size limit.]"
 
         screenshot_path = (
             self.artifact_dir
@@ -216,7 +226,7 @@ class BrowserSession:
 
         await self.page.screenshot(
             path=str(screenshot_path),
-            full_page=True,
+            full_page=not settings.PUBLIC_TRIAL,
         )
 
         # Accessibility roles alone do not distinguish a date input from text.
@@ -239,7 +249,7 @@ class BrowserSession:
                     pattern: el.getAttribute('pattern'),
                     placeholder: el.getAttribute('placeholder'),
                     options: el.tagName === 'SELECT'
-                        ? [...el.options].map(option => ({label: option.label, disabled: option.disabled}))
+                        ? [...el.options].slice(0, 100).map(option => ({label: option.label, disabled: option.disabled}))
                         : []
                 }))
         """)
@@ -399,3 +409,5 @@ class BrowserSession:
 
         if self.playwright:
             await self.playwright.stop()
+        if self.proxy:
+            await self.proxy.close()

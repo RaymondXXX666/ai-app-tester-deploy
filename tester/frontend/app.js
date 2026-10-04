@@ -1,5 +1,6 @@
 let currentFindings = [];
 let activeFindingFilter = "all";
+let deploymentConfig = null;
 
 document
     .getElementById(
@@ -96,6 +97,23 @@ async function runTest(targetOverride) {
         return;
     }
 
+    if (deploymentConfig?.public_trial && url !== "demo" && !document.getElementById("authorized-target").checked) {
+        setStatus("Confirm that you own this application or have permission to test it.", true);
+        return;
+    }
+    if (deploymentConfig?.cloud && url !== "demo") {
+        try {
+            const host = new URL(url).hostname.toLowerCase();
+            if (host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || host.startsWith("127.")) {
+                setStatus("The cloud tester cannot reach your computer's localhost. Use a public URL, or open the tester locally at http://localhost:8000.", true);
+                return;
+            }
+        } catch {
+            setStatus("Enter a complete URL starting with http:// or https://.", true);
+            return;
+        }
+    }
+
     runButton.disabled = true;
     demoButton.disabled = true;
 
@@ -190,6 +208,7 @@ async function runTest(targetOverride) {
 
         runButton.disabled = false;
         demoButton.disabled = false;
+        await refreshDeployment();
     }
 }
 
@@ -937,10 +956,30 @@ async function initializeDeployment() {
         const response = await fetch("/api/config");
         if (!response.ok) throw new Error("Unable to reach the tester backend.");
         const config = await response.json();
+        applyDeployment(config);
         if (!config.authenticated) showLogin();
         else await restoreRun();
     } catch (error) {
         setStatus(error.message, true);
     }
+}
+
+function applyDeployment(config) {
+    deploymentConfig = config;
+    document.getElementById("deployment-notice").textContent = config.public_trial
+        ? "Free public trial · Test a publicly reachable website. Localhost and private networks are not accessible."
+        : (config.cloud ? "Cloud deployment · Use the built-in demo or an enabled public website." : "Local tester · Localhost applications are supported.");
+    document.getElementById("authorization-panel").classList.toggle("hidden", !config.public_trial);
+    document.getElementById("trial-usage").textContent = config.public_trial
+        ? `${config.visitor_remaining} of ${config.visitor_daily_limit} tests left for this browser today · ${config.site_remaining} of ${config.site_daily_limit} left across the site · Resets at 00:00 UTC. Started tests, including the demo, count toward the limit.`
+        : "";
+    if (config.public_trial) loginPanel.classList.add("hidden");
+}
+
+async function refreshDeployment() {
+    try {
+        const response = await fetch("/api/config");
+        if (response.ok) applyDeployment(await response.json());
+    } catch { /* Keep the last known allowance if the network is temporarily unavailable. */ }
 }
 initializeDeployment();

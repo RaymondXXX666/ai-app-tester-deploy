@@ -53,10 +53,23 @@ def matches_scope(url, base):
 def allowed_url(url):
     if not settings.PRODUCTION:
         return True
+    if settings.PUBLIC_TRIAL:
+        if matches_scope(url, settings.DEMO_URL):
+            return True
+        from tester.backend.public_network import public_url
+        try:
+            public_url(url)
+            return True
+        except ValueError:
+            return False
     return any(matches_scope(url, base) for base in (settings.DEMO_URL, *settings.ALLOWED_TARGET_URLS))
 
 
 def validate_target(url):
+    if settings.PRODUCTION and settings.PUBLIC_TRIAL and not matches_scope(url, settings.DEMO_URL):
+        from tester.backend.public_network import public_url
+        public_url(url)
+        return url
     try:
         parsed = urlsplit(url)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
@@ -67,3 +80,20 @@ def validate_target(url):
     if not allowed_url(url):
         raise ValueError("This URL is not enabled for this deployment. Use the built-in demo or ask the owner to enable the target.")
     return url
+
+
+VISITOR_COOKIE = "tester_visitor"
+
+
+def visitor_identity(cookie):
+    if cookie:
+        try:
+            identity, signature = cookie.split('.')
+            expected = hmac.new(settings.ACCESS_KEY.encode(), ('visitor:' + identity).encode(), hashlib.sha256).hexdigest()
+            if len(identity) == 32 and hmac.compare_digest(signature, expected):
+                return identity, cookie
+        except (ValueError, TypeError):
+            pass
+    identity = secrets.token_hex(16)
+    signature = hmac.new(settings.ACCESS_KEY.encode(), ('visitor:' + identity).encode(), hashlib.sha256).hexdigest()
+    return identity, identity + '.' + signature

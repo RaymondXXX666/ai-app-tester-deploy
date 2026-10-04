@@ -4,7 +4,7 @@ services:
     name: ai-app-tester-backend
     runtime: docker
     region: singapore
-    plan: 1c-2g
+    plan: 0.5c-512mb
     numInstances: 1
     dockerfilePath: ./Dockerfile
     dockerContext: .
@@ -35,3 +35,9 @@ services:
         value: "3"
       - key: ALLOWED_TARGET_URLS
         value: ""
+      - key: PUBLIC_TRIAL
+        value: "true"
+      - key: VISITOR_DAILY_LIMIT
+        value: "3"
+      - key: SITE_DAILY_LIMIT
+        value: "20"

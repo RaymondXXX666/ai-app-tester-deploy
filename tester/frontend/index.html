@@ -47,6 +47,9 @@
 
         <section class="run-panel">
 
+            <p id="deployment-notice" class="status"></p>
+            <p id="trial-usage" class="status"></p>
+
             <label for="target-url">
                 Application URL
             </label>
@@ -67,6 +70,11 @@
             </div>
 
             <div class="dev-options">
+
+                <label id="authorization-panel" class="hidden">
+                    <input id="authorized-target" type="checkbox">
+                    I own this application or have permission to test it. Tests may submit forms and create test records.
+                </label>
 
                 <label>
                     <input

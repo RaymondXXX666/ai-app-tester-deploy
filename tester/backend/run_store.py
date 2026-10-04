@@ -17,6 +17,7 @@ class RunStore(MutableMapping):
         db = sqlite3.connect(self.path, timeout=10)
         if not self.initialized:
             db.execute("CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch()))")
+            db.execute("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, visitor TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(day, visitor))")
             db.commit()
             self.initialized = True
         try:
@@ -61,3 +62,21 @@ class RunStore(MutableMapping):
         run.update(changes)
         self[key] = run
         return run
+
+    def usage(self, visitor):
+        with self.connect() as db:
+            total = db.execute("SELECT COALESCE(SUM(count), 0) FROM usage WHERE day=date('now')").fetchone()[0]
+            row = db.execute("SELECT count FROM usage WHERE day=date('now') AND visitor=?", (visitor,)).fetchone()
+            return (row[0] if row else 0), total
+
+    def reserve_usage(self, visitor, visitor_limit, site_limit):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            total = db.execute("SELECT COALESCE(SUM(count), 0) FROM usage WHERE day=date('now')").fetchone()[0]
+            row = db.execute("SELECT count FROM usage WHERE day=date('now') AND visitor=?", (visitor,)).fetchone()
+            if (row[0] if row else 0) >= visitor_limit:
+                raise ValueError('Your daily trial limit has been reached. Try again after 00:00 UTC.')
+            if total >= site_limit:
+                raise ValueError('The daily public trial allowance is used up. Try again after 00:00 UTC.')
+            db.execute("INSERT INTO usage(day,visitor,count) VALUES(date('now'),?,1) ON CONFLICT(day,visitor) DO UPDATE SET count=count+1", (visitor,))
+            db.execute("DELETE FROM usage WHERE day < date('now','-7 days')")

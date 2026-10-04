@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from tester.backend import settings
-from tester.backend.access import COOKIE_NAME, SESSION_SECONDS, has_access, issue_session, validate_target
+from tester.backend.access import COOKIE_NAME, SESSION_SECONDS, VISITOR_COOKIE, has_access, issue_session, validate_target, visitor_identity, matches_scope
 from tester.backend.exploration_service import run_exploration
 from tester.backend.reporter import write_report
 from tester.backend.risk_areas import resolve_scope
@@ -60,12 +60,26 @@ app = FastAPI(title="AI App Tester", version="0.2.0", lifespan=lifespan,
 @app.middleware("http")
 async def protect_access(request: Request, call_next):
     path = request.url.path
+    visitor_cookie = None
+    if settings.PUBLIC_TRIAL:
+        identity, visitor_cookie = visitor_identity(request.cookies.get(VISITOR_COOKIE))
+        request.state.visitor_id = identity
+        if request.method == "POST" and request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail": "Start a test from the tester website."}, status_code=403)
+        match = re.fullmatch(r"/(?:api/tests|artifacts)/([a-f0-9]{32})(?:/.*)?", path)
+        if match:
+            run = RUNS.get(match[1])
+            if not run or run.get("visitor_id") != identity:
+                return JSONResponse({"detail": "Test run not found in this browser session."}, status_code=404)
     private = path.startswith(("/api/", "/artifacts/")) and path not in {
         "/api/health", "/api/config", "/api/login",
     }
-    if private and not has_access(request.cookies.get(COOKIE_NAME)):
+    if private and not settings.PUBLIC_TRIAL and not has_access(request.cookies.get(COOKIE_NAME)):
         return JSONResponse({"detail": "Sign in with the deployment access code."}, status_code=401)
     response = await call_next(request)
+    if visitor_cookie and path.startswith("/api/"):
+        response.set_cookie(VISITOR_COOKIE, visitor_cookie, max_age=30*86400,
+                            httponly=True, secure=settings.PRODUCTION, samesite="lax", path="/")
     if path.startswith(("/api/", "/artifacts/")):
         response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -88,8 +102,14 @@ async def health():
 
 @app.get("/api/config")
 async def config(request: Request):
-    return {"authenticated": has_access(request.cookies.get(COOKIE_NAME)),
-            "auth_required": bool(settings.ACCESS_KEY) or settings.PRODUCTION,
+    used, total = RUNS.usage(request.state.visitor_id) if settings.PUBLIC_TRIAL else (0, 0)
+    return {"authenticated": settings.PUBLIC_TRIAL or has_access(request.cookies.get(COOKIE_NAME)),
+            "auth_required": not settings.PUBLIC_TRIAL and (bool(settings.ACCESS_KEY) or settings.PRODUCTION),
+            "public_trial": settings.PUBLIC_TRIAL, "cloud": settings.PRODUCTION,
+            "visitor_daily_limit": settings.VISITOR_DAILY_LIMIT,
+            "site_daily_limit": settings.SITE_DAILY_LIMIT,
+            "visitor_remaining": max(0, settings.VISITOR_DAILY_LIMIT - used),
+            "site_remaining": max(0, settings.SITE_DAILY_LIMIT - total),
             "demo_available": True}
 
 
@@ -359,13 +379,23 @@ async def execute_background_run(run_id, target_url, risk_areas, max_scenarios):
         RUNS.update_run(run_id, status="failed", message="Testing failed.", error=error)
 
 
-def enqueue_run(request):
+def enqueue_run(request, visitor_id=None):
     target_url, risks, limit, total = prepare_run(request)
     if len(RUNS.pending()) >= settings.MAX_PENDING_RUNS:
         raise HTTPException(429, "The tester is busy. Wait for an existing test to finish.")
+    if settings.PUBLIC_TRIAL:
+        if not visitor_id:
+            raise HTTPException(400, "Open the tester website before starting a test.")
+        if any(run.get("visitor_id") == visitor_id for _, run in RUNS.pending()):
+            raise HTTPException(429, "Your current test is still running. Wait for it to finish.")
+        try:
+            RUNS.reserve_usage(visitor_id, settings.VISITOR_DAILY_LIMIT, settings.SITE_DAILY_LIMIT)
+        except ValueError as exc:
+            raise HTTPException(429, str(exc)) from exc
     run_id = uuid4().hex
     RUNS[run_id] = {
         "run_id": run_id, "target_url": target_url, "status": "queued",
+        "visitor_id": visitor_id,
         "total_scenarios": total, "completed_scenarios": 0, "risk_areas": risks,
         "completed_risks": [], "outcomes": {}, "current_scenario": None,
         "current_risk_area": None, "message": "Queued for testing...", "result": None, "error": None,
@@ -375,21 +405,34 @@ def enqueue_run(request):
 
 
 @app.post("/api/tests/start", status_code=202)
-async def start_test(request: TestRunRequest):
-    return enqueue_run(request)
+async def start_test(request: TestRunRequest, http_request: Request = None):
+    return await enqueue_http_run(request, http_request)
+
+
+async def enqueue_http_run(request, http_request):
+    if settings.PRODUCTION and settings.PUBLIC_TRIAL:
+        target, _, _, _ = prepare_run(request)
+        if not matches_scope(target, settings.DEMO_URL):
+            from tester.backend.public_network import validate_public_dns
+            try:
+                await validate_public_dns(target)
+            except (ValueError, OSError, TimeoutError) as exc:
+                raise HTTPException(400, "Use a reachable public website. Localhost, private networks and unsupported addresses cannot be tested from the cloud.") from exc
+    visitor = getattr(http_request.state, "visitor_id", None) if http_request else None
+    return enqueue_run(request, visitor)
 
 
 @app.get("/api/tests/{run_id}")
 async def get_test_status(run_id: str):
     try:
-        return RUNS[run_id]
+        return {key: value for key, value in RUNS[run_id].items() if key != "visitor_id"}
     except KeyError:
         raise HTTPException(404, "Test run not found.") from None
 
 
 @app.post("/api/tests")
-async def run_test(request: TestRunRequest):
-    run_id = enqueue_run(request)["run_id"]
+async def run_test(request: TestRunRequest, http_request: Request = None):
+    run_id = (await enqueue_http_run(request, http_request))["run_id"]
     while True:
         run = RUNS[run_id]
         if run["status"] == "completed":

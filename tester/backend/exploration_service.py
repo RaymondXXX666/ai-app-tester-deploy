@@ -46,7 +46,7 @@ async def run_exploration(
 
     await emit_progress({"event": "run_started", "total_scenarios": len(risks)})
     artifact_dir = artifact_dir or ARTIFACT_ROOT / uuid4().hex
-    browser = BrowserSession(artifact_dir=artifact_dir)
+    browser = BrowserSession(artifact_dir=artifact_dir, target_url=target_url)
     planner = ScenarioPlanner()
     evaluator = ScenarioEvaluator()
     session = ScenarioSessionState(application_url=target_url, artifact_dir=str(artifact_dir))
