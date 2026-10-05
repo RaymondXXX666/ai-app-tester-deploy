@@ -32,6 +32,8 @@ async def worker(queue):
         run_id = await queue.get()
         try:
             run = RUNS[run_id]
+            if run["status"] != "queued":
+                continue
             await execute_background_run(run_id, run["target_url"], run["risk_areas"], run["total_scenarios"])
         finally:
             queue.task_done()
@@ -42,7 +44,7 @@ async def lifespan(app):
     settings.validate_deployment()
     app.state.queue = asyncio.Queue()
     for run_id, run in RUNS.pending():
-        if run["status"] == "running":
+        if run["status"] == "running" or run.get("browser_mode") == "local":
             RUNS.update_run(run_id, status="failed", error="The service restarted during this test. Review any test records before starting another run.", message="Interrupted by service restart.")
         else:
             app.state.queue.put_nowait(run_id)
@@ -342,6 +344,7 @@ def build_api_result(
     }
 
 async def execute_background_run(run_id, target_url, risk_areas, max_scenarios):
+    browser_options = {}
     async def progress_callback(event):
         run = RUNS[run_id]
         if event["event"] == "scenario_started":
@@ -359,10 +362,14 @@ async def execute_background_run(run_id, target_url, risk_areas, max_scenarios):
         RUNS[run_id] = run
 
     try:
+        if RUNS[run_id].get("browser_mode") == "local":
+            from tester.backend.local_bridge import browser_for_run
+            browser_options["browser_session"] = browser_for_run(run_id, settings.ARTIFACT_ROOT / run_id)
         RUNS.update_run(run_id, status="running", message="Starting browser...")
         session = await asyncio.wait_for(run_exploration(
             target_url=target_url, risk_areas=risk_areas, max_scenarios=max_scenarios,
             progress_callback=progress_callback, artifact_dir=settings.ARTIFACT_ROOT / run_id,
+            **browser_options,
         ), timeout=settings.RUN_TIMEOUT_SECONDS)
         markdown_report, json_report = write_report(session)
         result = build_api_result(session, markdown_report, json_report)
@@ -377,10 +384,20 @@ async def execute_background_run(run_id, target_url, risk_areas, max_scenarios):
         logger.exception("Test run %s failed", run_id)
         error = f"Test failed ({type(exc).__name__}). Check backend logs." if settings.PRODUCTION else str(exc)
         RUNS.update_run(run_id, status="failed", message="Testing failed.", error=error)
+    finally:
+        if browser_options.get("browser_session"):
+            await browser_options["browser_session"].close()
 
 
-def enqueue_run(request, visitor_id=None):
-    target_url, risks, limit, total = prepare_run(request)
+def enqueue_run(request, visitor_id=None, *, local=False):
+    if local:
+        from tester.backend.local_bridge import local_origin
+        local_origin(request.url)
+        target_url = request.url
+        risks = resolve_scope(request.risk_areas, request.max_scenarios)
+        total = len(risks)
+    else:
+        target_url, risks, limit, total = prepare_run(request)
     if len(RUNS.pending()) >= settings.MAX_PENDING_RUNS:
         raise HTTPException(429, "The tester is busy. Wait for an existing test to finish.")
     if settings.PUBLIC_TRIAL:
@@ -396,6 +413,7 @@ def enqueue_run(request, visitor_id=None):
     RUNS[run_id] = {
         "run_id": run_id, "target_url": target_url, "status": "queued",
         "visitor_id": visitor_id,
+        "browser_mode": "local" if local else "cloud",
         "total_scenarios": total, "completed_scenarios": 0, "risk_areas": risks,
         "completed_risks": [], "outcomes": {}, "current_scenario": None,
         "current_risk_area": None, "message": "Queued for testing...", "result": None, "error": None,
@@ -440,3 +458,7 @@ async def run_test(request: TestRunRequest, http_request: Request = None):
         if run["status"] == "failed":
             raise HTTPException(500, run["error"])
         await asyncio.sleep(0.5)
+
+
+from tester.backend.local_bridge import install_routes
+install_routes(app)

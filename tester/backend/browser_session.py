@@ -28,8 +28,9 @@ ARTIFACT_DIR = ARTIFACT_ROOT
 
 class BrowserSession:
 
-    def __init__(self, artifact_dir: Path | None = None, target_url: str = ""):
+    def __init__(self, artifact_dir: Path | None = None, target_url: str = "", local_only=False):
         self.target_url = target_url
+        self.local_only = local_only
         self.proxy = None
         self.artifact_dir = Path(artifact_dir) if artifact_dir else ARTIFACT_DIR
         self.artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -52,15 +53,20 @@ class BrowserSession:
         channel = os.getenv("BROWSER_CHANNEL", "chrome" if sys.platform == "darwin" else "")
         if channel:
             launch_options["channel"] = channel
-        if settings.PRODUCTION and settings.PUBLIC_TRIAL:
+        if self.local_only:
+            from tester.backend.local_network import LocalProxy
+            self.proxy = LocalProxy(self.target_url)
+        elif settings.PRODUCTION and settings.PUBLIC_TRIAL:
             from tester.backend.public_network import PublicProxy
             from tester.backend.access import matches_scope
             self.proxy = PublicProxy(allow_demo=matches_scope(self.target_url, settings.DEMO_URL))
+        if self.proxy:
             launch_options["proxy"] = {"server": await self.proxy.start(), "bypass": "<-loopback>"}
             launch_options["args"] = ["--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
         self.browser = await self.playwright.chromium.launch(**launch_options)
 
         self.context = await self.browser.new_context(
+            accept_downloads=False,
             service_workers="block",
             viewport={
                 "width": 1440,
@@ -68,9 +74,9 @@ class BrowserSession:
             }
         )
 
-        if settings.PRODUCTION:
+        if settings.PRODUCTION or self.local_only:
             async def guard_route(route):
-                if allowed_url(route.request.url):
+                if self.permitted_url(route.request.url):
                     await route.continue_()
                 else:
                     await route.abort("blockedbyclient")
@@ -84,6 +90,22 @@ class BrowserSession:
         self.page.set_default_navigation_timeout(30000)
 
         self._attach_listeners()
+
+    def permitted_url(self, url):
+        if not self.local_only:
+            return allowed_url(url)
+        from tester.backend.local_target import local_origin
+        try:
+            return local_origin(url) == local_origin(self.target_url)
+        except ValueError:
+            return False
+
+    def validate_navigation(self, url):
+        if self.local_only:
+            if not self.permitted_url(url):
+                raise ValueError("The local connector only permits the confirmed localhost origin.")
+        else:
+            validate_target(url)
 
     def _attach_listeners(self):
 
@@ -193,7 +215,7 @@ class BrowserSession:
 
         assert self.page is not None
 
-        validate_target(url)
+        self.validate_navigation(url)
         self.clear_evidence()
 
         await self.page.goto(
@@ -216,7 +238,7 @@ class BrowserSession:
             depth=8,
             boxes=True,
         )
-        if settings.PUBLIC_TRIAL and len(snapshot) > 30000:
+        if (settings.PUBLIC_TRIAL or self.local_only) and len(snapshot) > 30000:
             snapshot = snapshot[:30000] + "\n[Snapshot truncated to the public trial size limit.]"
 
         screenshot_path = (
@@ -226,7 +248,7 @@ class BrowserSession:
 
         await self.page.screenshot(
             path=str(screenshot_path),
-            full_page=not settings.PUBLIC_TRIAL,
+            full_page=not (settings.PUBLIC_TRIAL or self.local_only),
         )
 
         # Accessibility roles alone do not distinguish a date input from text.
@@ -257,12 +279,12 @@ class BrowserSession:
         return Observation(
             step=self.step,
             url=self.page.url,
-            title=await self.page.title(),
+            title=(await self.page.title())[:1000],
             aria_snapshot=snapshot,
             screenshot_path=str(
                 screenshot_path
             ),
-            evidence=list(self._evidence),
+            evidence=[item.model_copy(update={"message": item.message[:2000]}) for item in self._evidence[:100]],
             form_controls=form_controls,
         )
 
@@ -364,7 +386,7 @@ class BrowserSession:
                         "navigate requires a URL"
                     )
 
-                validate_target(action.url)
+                self.validate_navigation(action.url)
                 await self.page.goto(
                     action.url,
                     wait_until="domcontentloaded",

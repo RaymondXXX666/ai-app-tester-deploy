@@ -105,7 +105,8 @@ async function runTest(targetOverride) {
         try {
             const host = new URL(url).hostname.toLowerCase();
             if (host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || host.startsWith("127.")) {
-                setStatus("The cloud tester cannot reach your computer's localhost. Use a public URL, or open the tester locally at http://localhost:8000.", true);
+                if (deploymentConfig.public_trial) await startLocalTest(url);
+                else setStatus("This deployment does not enable local connections. Use the public trial or run the tester locally.", true);
                 return;
             }
         } catch {
@@ -934,6 +935,11 @@ document.getElementById("login-form").addEventListener("submit", async event => 
 });
 
 async function restoreRun() {
+    const pairId = sessionStorage.getItem("testerLocalPair");
+    if (pairId && !sessionStorage.getItem("testerLastRun")) {
+        await followLocalPair(pairId);
+        return;
+    }
     const runId = sessionStorage.getItem("testerLastRun");
     if (!runId) return;
     runButton.disabled = true;
@@ -967,9 +973,10 @@ async function initializeDeployment() {
 function applyDeployment(config) {
     deploymentConfig = config;
     document.getElementById("deployment-notice").textContent = config.public_trial
-        ? "Free public trial · Test a publicly reachable website. Localhost and private networks are not accessible."
+        ? "Free public trial · Test a public website, or connect your computer to test localhost."
         : (config.cloud ? "Cloud deployment · Use the built-in demo or an enabled public website." : "Local tester · Localhost applications are supported.");
     document.getElementById("authorization-panel").classList.toggle("hidden", !config.public_trial);
+    document.getElementById("local-help").classList.toggle("hidden", !(config.cloud && config.public_trial));
     document.getElementById("trial-usage").textContent = config.public_trial
         ? `${config.visitor_remaining} of ${config.visitor_daily_limit} tests left for this browser today · ${config.site_remaining} of ${config.site_daily_limit} left across the site · Resets at 00:00 UTC. Started tests, including the demo, count toward the limit.`
         : "";
@@ -982,4 +989,88 @@ async function refreshDeployment() {
         if (response.ok) applyDeployment(await response.json());
     } catch { /* Keep the last known allowance if the network is temporarily unavailable. */ }
 }
+
+let activeLocalPair = null;
+
+async function startLocalTest(url) {
+    try {
+        const payload = {url};
+        if (quickMode.checked) payload.risk_areas = ["navigation"];
+        const response = await fetch("/api/local/pair", {
+            method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+        });
+        const pair = await response.json();
+        if (!response.ok) throw new Error(pair.detail || "Unable to create a local connection.");
+        document.getElementById("local-code").value = pair.connection_code;
+        sessionStorage.setItem("testerLocalPair", pair.pair_id);
+        await followLocalPair(pair.pair_id);
+    } catch (error) {
+        setStatus(error.message, true);
+    }
+}
+
+async function followLocalPair(pairId) {
+    activeLocalPair = pairId;
+    runButton.disabled = true;
+    demoButton.disabled = true;
+    resultsEl.classList.add("hidden");
+    const panel = document.getElementById("local-pair-panel");
+    panel.classList.remove("hidden");
+    document.getElementById("local-help").scrollIntoView({behavior: "smooth", block: "center"});
+    document.getElementById("local-status").textContent = "Waiting for the local connector. Paste the code into its terminal prompt, then confirm the target. No allowance is used until the connector starts a test.";
+    setStatus("Waiting for your computer to connect...");
+    try {
+        while (activeLocalPair === pairId) {
+            const response = await fetch(`/api/local/pair/${pairId}`);
+            const pair = await response.json();
+            if (!response.ok) throw new Error(pair.detail || "Local connection expired.");
+            if (pair.run_id) {
+                sessionStorage.setItem("testerLastRun", pair.run_id);
+                sessionStorage.removeItem("testerLocalPair");
+                document.getElementById("local-code").value = "";
+                document.getElementById("local-status").textContent = "Connected. Keep the local terminal open. Testing progress appears below.";
+                progressPanel.classList.remove("hidden");
+                resetProgress();
+                renderResults(await pollTestRun(pair.run_id));
+                sessionStorage.removeItem("testerLastRun");
+                setStatus("Local testing complete.");
+                return;
+            }
+            if (pair.closed) throw new Error(pair.error || "Local connection cancelled. Click Run AI Test for a new code.");
+            await sleep(1500);
+        }
+        setStatus("Local connection cancelled.");
+    } catch (error) {
+        setStatus(error.message, true);
+    } finally {
+        activeLocalPair = null;
+        sessionStorage.removeItem("testerLocalPair");
+        panel.classList.add("hidden");
+        document.getElementById("local-code").value = "";
+        runButton.disabled = false;
+        demoButton.disabled = false;
+        await refreshDeployment();
+    }
+}
+
+document.getElementById("copy-local-code").addEventListener("click", async () => {
+    const code = document.getElementById("local-code");
+    try {
+        await navigator.clipboard.writeText(code.value);
+        document.getElementById("local-status").textContent = "Copied. Paste into the local connector terminal, then confirm the application address.";
+    } catch {
+        code.select();
+        document.getElementById("local-status").textContent = "Copy the selected code and paste it into the local connector terminal.";
+    }
+});
+document.getElementById("cancel-local").addEventListener("click", async () => {
+    if (!activeLocalPair) return;
+    try {
+        const response = await fetch(`/api/local/pair/${activeLocalPair}/cancel`, {method: "POST"});
+        if (!response.ok) throw new Error("Could not cancel the connection. Stop the local connector with Ctrl+C.");
+        activeLocalPair = null;
+    } catch (error) {
+        document.getElementById("local-status").textContent = error.message;
+    }
+});
 initializeDeployment();

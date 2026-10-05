@@ -37,6 +37,7 @@ async def run_exploration(
     max_scenarios: int | None = None,
     progress_callback: ProgressCallback | None = None,
     artifact_dir: Path | None = None,
+    browser_session=None,
 ) -> ScenarioSessionState:
     risks = resolve_scope(risk_areas, max_scenarios)
 
@@ -46,7 +47,7 @@ async def run_exploration(
 
     await emit_progress({"event": "run_started", "total_scenarios": len(risks)})
     artifact_dir = artifact_dir or ARTIFACT_ROOT / uuid4().hex
-    browser = BrowserSession(artifact_dir=artifact_dir, target_url=target_url)
+    browser = browser_session or BrowserSession(artifact_dir=artifact_dir, target_url=target_url)
     planner = ScenarioPlanner()
     evaluator = ScenarioEvaluator()
     session = ScenarioSessionState(application_url=target_url, artifact_dir=str(artifact_dir))

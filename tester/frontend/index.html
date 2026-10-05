@@ -92,7 +92,27 @@
             ></p>
 
         </section>
-        
+
+        <section id="local-help" class="run-panel hidden">
+            <h2>Test an app on your computer</h2>
+            <p>Enter a localhost URL above. A local connector runs the test browser on your computer; AI planning and your trial allowance stay on this website. No API key or public tunnel is needed.</p>
+            <ol>
+                <li><a href="/static/downloads/ai-app-tester-local.zip" download>Download the local connector</a> and extract the ZIP. Requires Python 3.10 or newer.</li>
+                <li>Open a terminal in the extracted <code>ai-app-tester-local</code> folder. Run <code>python3 start.py</code> on macOS/Linux, or <code>py -3 start.py</code> on Windows. First launch installs dependencies and Chromium.</li>
+                <li>Keep your app running, enter its URL above, confirm permission, and click <strong>Run AI Test</strong>. Paste the connection code into the terminal and type <code>TEST</code> after reviewing the address.</li>
+            </ol>
+            <p>Page text, form details, screenshots and results are uploaded to our cloud service; page observations are processed by AI. Tests may create records. This version permits only the exact localhost origin you confirm; other ports, external assets and WebSockets are blocked.</p>
+            <div id="local-pair-panel" class="hidden">
+                <label for="local-code">One-time connection code · valid for 10 minutes</label>
+                <div class="run-row">
+                    <input id="local-code" readonly autocomplete="off" spellcheck="false" aria-label="Local connection code">
+                    <button id="copy-local-code" type="button">Copy code</button>
+                    <button id="cancel-local" type="button">Cancel connection</button>
+                </div>
+                <p id="local-status" class="status" aria-live="polite"></p>
+            </div>
+        </section>
+
         <section
     id="progress-panel"
     class="progress-panel hidden"

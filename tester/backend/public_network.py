@@ -87,6 +87,11 @@ class PublicProxy:
                 continue
         raise OSError('Public host is unreachable')
 
+    def validate_tunnel(self, url):
+        p = public_url(url)
+        if (p.port or 443) != 443:
+            raise ValueError('Unsupported tunnel port')
+
     async def handle(self, reader, writer):
         task = asyncio.current_task()
         self.tasks.add(task)
@@ -100,9 +105,7 @@ class PublicProxy:
                     method, target, version = lines[0].split(' ')
                     if method == 'CONNECT':
                         url = 'https://' + target + '/'
-                        p = public_url(url)
-                        if (p.port or 443) != 443:
-                            raise ValueError('Unsupported tunnel port')
+                        self.validate_tunnel(url)
                         upstream, remote = await self.connect(url)
                         writer.write(b'HTTP/1.1 200 Connection Established\r\n\r\n')
                     else:
