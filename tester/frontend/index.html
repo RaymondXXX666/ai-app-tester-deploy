@@ -154,6 +154,27 @@
 
 </section>
 
+        <section id="timeline-panel" class="timeline-panel hidden" aria-labelledby="timeline-heading">
+            <div class="timeline-header">
+                <div>
+                    <p class="progress-eyebrow">EXECUTION DETAILS</p>
+                    <h2 id="timeline-heading">Step-by-step activity</h2>
+                    <p id="timeline-status" role="status">Waiting for the browser...</p>
+                </div>
+                <div class="timeline-controls">
+                    <span id="timeline-elapsed">0:00 elapsed</span>
+                    <button id="timeline-follow" type="button" aria-pressed="true">Following latest</button>
+                </div>
+            </div>
+            <div class="timeline-layout">
+                <ol id="timeline-list" aria-label="Test execution steps"></ol>
+                <div id="timeline-preview" aria-label="Selected step evidence">
+                    <p class="timeline-placeholder">Steps and screenshots will appear as the test runs.</p>
+                </div>
+            </div>
+            <p class="timeline-note">An executed action is not a test verdict. Assessments below explain bugs, improvements, and coverage limits.</p>
+        </section>
+
         <section
             id="results"
             class="results hidden"
@@ -273,6 +294,7 @@
     </main>
 
 
+    <script src="/static/timeline.js"></script>
     <script src="/static/app.js"></script>
 
 </body>

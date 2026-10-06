@@ -45,7 +45,10 @@ async def lifespan(app):
     app.state.queue = asyncio.Queue()
     for run_id, run in RUNS.pending():
         if run["status"] == "running" or run.get("browser_mode") == "local":
-            RUNS.update_run(run_id, status="failed", error="The service restarted during this test. Review any test records before starting another run.", message="Interrupted by service restart.")
+            for step in run.get("timeline", []):
+                if step["status"] == "running":
+                    step.update(status="failed", error="The service restarted before this step finished.")
+            RUNS.update_run(run_id, status="failed", finished_at=time.time(), timeline=run.get("timeline", []), error="The service restarted during this test. Review any test records before starting another run.", message="Interrupted by service restart.")
         else:
             app.state.queue.put_nowait(run_id)
     task = asyncio.create_task(worker(app.state.queue))
@@ -158,7 +161,7 @@ async def artifact(run_id: str, filename: str):
 
 def artifact_url(path):
     try:
-        name = Path(path).resolve().relative_to(settings.ARTIFACT_ROOT).as_posix()
+        name = Path(path).resolve().relative_to(settings.ARTIFACT_ROOT.resolve()).as_posix()
     except ValueError:
         name = Path(path).name
     return f"/artifacts/{name}"
@@ -347,7 +350,21 @@ async def execute_background_run(run_id, target_url, risk_areas, max_scenarios):
     browser_options = {}
     async def progress_callback(event):
         run = RUNS[run_id]
-        if event["event"] == "scenario_started":
+        if event["event"] == "timeline_step":
+            step = dict(event["step"])
+            screenshot = step.pop("screenshot_path", None)
+            if screenshot:
+                # Only publish evidence from this run, never an arbitrary path/URL.
+                path = Path(screenshot).resolve()
+                if path.parent == (settings.ARTIFACT_ROOT / run_id).resolve() and re.fullmatch(r"step_[0-9]+\.png", path.name):
+                    step["screenshot_url"] = artifact_url(path)
+            timeline = run.setdefault("timeline", [])
+            existing = next((index for index, item in enumerate(timeline) if item["id"] == step["id"]), None)
+            if existing is not None:
+                timeline[existing] = step
+            elif len(timeline) < 256:
+                timeline.append(step)
+        elif event["event"] == "scenario_started":
             run.update(current_scenario=event["scenario_number"], current_risk_area=event["risk_area"],
                        message=f"Testing {event['risk_area'].replace('_', ' ')}...")
         elif event["event"] == "scenario_completed":
@@ -365,7 +382,7 @@ async def execute_background_run(run_id, target_url, risk_areas, max_scenarios):
         if RUNS[run_id].get("browser_mode") == "local":
             from tester.backend.local_bridge import browser_for_run
             browser_options["browser_session"] = browser_for_run(run_id, settings.ARTIFACT_ROOT / run_id)
-        RUNS.update_run(run_id, status="running", message="Starting browser...")
+        RUNS.update_run(run_id, status="running", started_at=time.time(), message="Starting browser...")
         session = await asyncio.wait_for(run_exploration(
             target_url=target_url, risk_areas=risk_areas, max_scenarios=max_scenarios,
             progress_callback=progress_callback, artifact_dir=settings.ARTIFACT_ROOT / run_id,
@@ -385,6 +402,13 @@ async def execute_background_run(run_id, target_url, risk_areas, max_scenarios):
         error = f"Test failed ({type(exc).__name__}). Check backend logs." if settings.PRODUCTION else str(exc)
         RUNS.update_run(run_id, status="failed", message="Testing failed.", error=error)
     finally:
+        run = RUNS[run_id]
+        run["finished_at"] = time.time()
+        for step in run.get("timeline", []):
+            if step["status"] == "running":
+                step.update(status="failed", error="The run stopped before this step finished.",
+                            duration_seconds=round(time.time() - step["started_at"], 2))
+        RUNS[run_id] = run
         if browser_options.get("browser_session"):
             await browser_options["browser_session"].close()
 
@@ -417,6 +441,7 @@ def enqueue_run(request, visitor_id=None, *, local=False):
         "total_scenarios": total, "completed_scenarios": 0, "risk_areas": risks,
         "completed_risks": [], "outcomes": {}, "current_scenario": None,
         "current_risk_area": None, "message": "Queued for testing...", "result": None, "error": None,
+        "timeline": [], "created_at": time.time(), "started_at": None, "finished_at": None,
     }
     app.state.queue.put_nowait(run_id)
     return {"run_id": run_id, "status": "queued", "total_scenarios": total}

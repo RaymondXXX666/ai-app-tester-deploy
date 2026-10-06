@@ -184,7 +184,6 @@ async function runTest(targetOverride) {
 
         sessionStorage.setItem("testerLastRun", startData.run_id);
         const result = await pollTestRun(startData.run_id);
-        sessionStorage.removeItem("testerLastRun");
 
 
         renderResults(
@@ -717,7 +716,6 @@ async function pollTestRun(
             === "failed"
         ) {
 
-            sessionStorage.removeItem("testerLastRun");
             throw new Error(
                 run.error
                 || "AI test failed."
@@ -741,6 +739,7 @@ function sleep(milliseconds) {
 }
 
 function renderProgress(run) {
+    TestTimeline.render(run);
 
     const completed =
         run.completed_scenarios;
@@ -870,6 +869,7 @@ function renderProgress(run) {
 }
 
 function resetProgress() {
+    TestTimeline.reset();
 
     progressCount.textContent =
         "0 / 0";
@@ -947,7 +947,6 @@ async function restoreRun() {
     progressPanel.classList.remove("hidden");
     try {
         renderResults(await pollTestRun(runId));
-        sessionStorage.removeItem("testerLastRun");
         setStatus("Testing complete.");
     } catch (error) {
         setStatus(error.message, true);
@@ -1002,6 +1001,7 @@ async function startLocalTest(url) {
         const pair = await response.json();
         if (!response.ok) throw new Error(pair.detail || "Unable to create a local connection.");
         document.getElementById("local-code").value = pair.connection_code;
+        sessionStorage.removeItem("testerLastRun");
         sessionStorage.setItem("testerLocalPair", pair.pair_id);
         await followLocalPair(pair.pair_id);
     } catch (error) {
@@ -1014,6 +1014,8 @@ async function followLocalPair(pairId) {
     runButton.disabled = true;
     demoButton.disabled = true;
     resultsEl.classList.add("hidden");
+    resetProgress();
+    progressPanel.classList.add("hidden");
     const panel = document.getElementById("local-pair-panel");
     panel.classList.remove("hidden");
     document.getElementById("local-help").scrollIntoView({behavior: "smooth", block: "center"});
@@ -1032,7 +1034,6 @@ async function followLocalPair(pairId) {
                 progressPanel.classList.remove("hidden");
                 resetProgress();
                 renderResults(await pollTestRun(pair.run_id));
-                sessionStorage.removeItem("testerLastRun");
                 setStatus("Local testing complete.");
                 return;
             }

@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from uuid import uuid4
+import time
 from tester.backend.settings import ARTIFACT_ROOT
 
 from tester.backend.browser_session import BrowserSession
@@ -51,6 +52,35 @@ async def run_exploration(
     planner = ScenarioPlanner()
     evaluator = ScenarioEvaluator()
     session = ScenarioSessionState(application_url=target_url, artifact_dir=str(artifact_dir))
+    step_number = 0
+    active_step = None
+    run_started = time.monotonic()
+
+    async def start_step(phase, title, purpose="", action=None):
+        nonlocal step_number, active_step
+        step_number += 1
+        active_step = {
+            "id": step_number, "phase": phase, "title": title,
+            "purpose": purpose, "scenario_number": number, "risk_area": risk,
+            "status": "running", "started_at": time.time(),
+            "elapsed_seconds": round(time.monotonic() - run_started, 2),
+            "action": action.model_dump() if action else None,
+        }
+        await emit_progress({"event": "timeline_step", "step": dict(active_step)})
+
+    async def finish_step(observation=None, error=None, detail=None, outcome=None):
+        nonlocal active_step
+        if active_step is None:
+            return
+        step = dict(active_step)
+        step.update(status="failed" if error else "completed",
+                    duration_seconds=round(time.time() - step["started_at"], 2),
+                    detail=detail, error=error, outcome=outcome)
+        if observation is not None:
+            step.update(url=observation.url, screenshot_path=observation.screenshot_path,
+                        page_title=observation.title)
+        await emit_progress({"event": "timeline_step", "step": step})
+        active_step = None
 
     try:
         await browser.start()
@@ -59,7 +89,9 @@ async def run_exploration(
                 "event": "scenario_started", "scenario_number": number,
                 "requested_risk_area": risk, "risk_area": risk,
             })
+            await start_step("navigation", "Open application", "Open the starting page for this assessment.")
             before = await browser.navigate(target_url)
+            await finish_step(before)
             current = before
             discovery_actions = []
             discovery_history = []
@@ -67,11 +99,16 @@ async def run_exploration(
 
             # Discover the actual form/page before planning its controls.
             for attempt in range(MAX_DISCOVERY_STEPS + 1):
+                await start_step("planning", "Plan the next test", "Read the current page and choose a focused test or a relevant page to explore.")
                 decision = await planner.plan(
                     current, session, risk,
                     discovery_history=discovery_history,
                     discovery_remaining=MAX_DISCOVERY_STEPS - attempt,
                 )
+                await finish_step(current, detail=(
+                    decision.scenario.hypothesis if decision.scenario
+                    else decision.entry_action.reason
+                ))
                 if session.charter is None:
                     session.charter = decision.charter
                 if decision.scenario is not None:
@@ -81,6 +118,7 @@ async def run_exploration(
                     scenario = untested_scenario(risk, "Page discovery limit reached before a testable flow was found.")
                     break
                 action = decision.entry_action
+                await start_step("discovery", "Explore a relevant page", action.reason, action)
                 execution = await browser.execute(action)
                 discovery_history.append({
                     "url": current.url, "title": current.title,
@@ -88,12 +126,15 @@ async def run_exploration(
                 })
                 discovery_actions.append(action)
                 current = await browser.observe()
+                await finish_step(current, error=execution.error if not execution.success else None)
                 discovery_evidence.extend(current.evidence)
                 if not execution.success:
                     scenario = untested_scenario(risk, f"Could not reach a testable page: {execution.error}")
                     break
 
             if scenario.not_applicable_reason:
+                await start_step("evaluation", "Record coverage limit")
+                await finish_step(current, detail=scenario.not_applicable_reason, outcome="not_tested")
                 record = ScenarioRecord(
                     scenario_number=number, scenario=scenario,
                     hypothesis_result="inconclusive", status="not_tested",
@@ -106,8 +147,10 @@ async def run_exploration(
                 before = current
                 traces = []
                 for action in scenario.actions:
+                    await start_step("action", "Perform test action", action.reason, action)
                     execution = await browser.execute(action)
                     current = await browser.observe()
+                    await finish_step(current, error=(execution.error or "The action could not be completed.") if not execution.success else None)
                     traces.append(ActionTrace(
                         action=action, success=execution.success, error=execution.error,
                         url_after=current.url, evidence=current.evidence,
@@ -115,6 +158,7 @@ async def run_exploration(
                     if not execution.success:
                         break
 
+                await start_step("evaluation", "Assess the observed result", scenario.expected_behavior)
                 evaluation = await evaluator.evaluate(
                     before=before, scenario=scenario, traces=traces, after=current,
                 )
@@ -139,6 +183,9 @@ async def run_exploration(
                     final_url=current.url, final_screenshot_path=current.screenshot_path,
                     runtime_evidence=discovery_evidence + [item for trace in traces for item in trace.evidence],
                 )
+                await finish_step(current, detail=record.outcome_reason, outcome=(
+                    finding.type if finding else record.hypothesis_result
+                ))
                 if record.status == "completed":
                     session.covered_risks.append(risk)
                 if finding:
@@ -155,5 +202,8 @@ async def run_exploration(
 
         await emit_progress({"event": "run_completed", "total_scenarios": len(session.scenarios)})
         return session
+    except Exception:
+        await finish_step(error="This step could not finish. See the run status for details.")
+        raise
     finally:
         await browser.close()
