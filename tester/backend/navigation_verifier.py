@@ -8,7 +8,7 @@ from tester.backend.models import ActionResult, NavigationAttempt, NavigationVer
 
 NAVIGATION_WAIT_MS = 5000
 # Conservative exclusions: these links may change state even through GET.
-SIDE_EFFECT = re.compile(r"delete|remove|logout|log.?out|sign.?out|purchase|pay|checkout|send|submit|confirm|cancel|book|reserve|unsubscribe|删除|付款|发送|取消|预订", re.I)
+SIDE_EFFECT = re.compile(r"delete|remove|logout|log.?out|sign.?out|purchase|pay|checkout|send|submit|confirm|cancel|\bbook\b|\breserve\b|unsubscribe|删除|付款|发送|取消|预订", re.I)
 
 
 def same_destination(actual, expected):
