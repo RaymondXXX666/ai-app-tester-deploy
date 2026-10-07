@@ -1,4 +1,5 @@
 import json
+from tester.backend.business_rules import rule_coverage, source_description
 
 from datetime import datetime
 from pathlib import Path
@@ -116,6 +117,8 @@ def write_report(
             generated_at,
 
         "summary": session.summary(),
+        "business_rules": [rule.model_dump() for rule in session.business_rules],
+        "rule_coverage": rule_coverage(session),
 
         "covered_risks":
             session.covered_risks,
@@ -204,6 +207,22 @@ def write_report(
     lines.append("")
 
     lines.extend([
+        "## Business rules and sampled coverage", "",
+        "Rules below are supplied by the user. Assessed means at least one scenario was completed, not that every boundary or the entire rule passed.", "",
+    ])
+    for rule in rule_coverage(session):
+        lines.append(f'### {rule["id"]} — {rule["status"]}')
+        lines.append(f'Source: user text, line {rule["line"]}')
+        lines.extend(["", *("> " + line for line in rule["text"].splitlines()), ""])
+        for assessment in rule["assessments"]:
+            lines.append(f'- Scenario {assessment["scenario_number"]}: {assessment["name"]} — {assessment["status"]} / {assessment["hypothesis_result"]}')
+        if not rule["assessments"]:
+            lines.append("- Not tested within the selected scope and exploration budget.")
+        lines.append("")
+    if not session.business_rules:
+        lines.extend(["No business rules supplied. Expectations come from page observations, runtime evidence or explicitly labelled inference.", ""])
+
+    lines.extend([
         "## Assessment outcomes", "",
         "Coverage counts only completed assessments. Untested or inconclusive risks are not passes.", "",
     ])
@@ -211,6 +230,13 @@ def write_report(
         lines.append(f"- **{record.scenario.risk_area}**: {record.status} ({record.hypothesis_result})")
         if record.outcome_reason:
             lines.append(f"  {record.outcome_reason}")
+        lines.append("  Expectation source: " + source_description(record.assessment_source or record.scenario.expectation_source, session.business_rules))
+        for trace in record.discovery_traces + record.action_traces:
+            if not trace.navigation:
+                continue
+            lines.append(f"  Navigation verification: {trace.navigation.status} — {trace.navigation.reason}")
+            for attempt in trace.navigation.attempts:
+                lines.append(f"  - Attempt {attempt.number}: {attempt.outcome}, {attempt.elapsed_ms} ms; {attempt.url_before} → {attempt.url_after}; expected {attempt.expected_url}. {attempt.detail}")
     lines.append("")
 
     lines.append(
@@ -273,9 +299,9 @@ def write_report(
 
         lines.append("")
 
-        lines.append(
-            "**Expected behavior**"
-        )
+        lines.extend(["**Expectation source**", "",
+                      source_description(finding.expectation_source, session.business_rules),
+                      "", "**Expected behavior**"])
 
         lines.append("")
 

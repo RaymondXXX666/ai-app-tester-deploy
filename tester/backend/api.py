@@ -11,7 +11,9 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from tester.backend.business_rules import parse_rules, rule_coverage, source_data
+from tester.backend.models import BusinessRule
 
 from tester.backend import settings
 from tester.backend.access import COOKIE_NAME, SESSION_SECONDS, VISITOR_COOKIE, has_access, issue_session, validate_target, visitor_identity, matches_scope
@@ -171,6 +173,13 @@ class TestRunRequest(BaseModel):
     url: str = Field(max_length=2048)
     risk_areas: list[str] | None = Field(default=None, max_length=7)
     max_scenarios: int | None = None
+    business_rules: str = Field(default="", max_length=6000)
+
+    @field_validator("business_rules")
+    @classmethod
+    def validate_business_rules(cls, value):
+        parse_rules(value)
+        return value
 
 
 def prepare_run(request: TestRunRequest):
@@ -294,6 +303,8 @@ def build_api_result(
                 "reasoning":
                     finding.reasoning,
 
+                "expectation_source": source_data(finding.expectation_source, session.business_rules),
+
                 "suggested_fix":
                     finding
                     .suggested_fix,
@@ -324,12 +335,16 @@ def build_api_result(
             session.application_url,
 
         "summary": session.summary(),
+        "business_rules": [rule.model_dump() for rule in session.business_rules],
+        "rule_coverage": rule_coverage(session),
         "outcomes": [
             {
                 "risk_area": record.scenario.risk_area,
                 "status": record.status,
                 "hypothesis_result": record.hypothesis_result,
                 "reason": record.outcome_reason,
+                "expectation_source": source_data(record.assessment_source or record.scenario.expectation_source, session.business_rules),
+                "navigation_checks": [trace.navigation.model_dump() for trace in record.discovery_traces + record.action_traces if trace.navigation],
             }
             for record in session.scenarios
         ],
@@ -386,6 +401,7 @@ async def execute_background_run(run_id, target_url, risk_areas, max_scenarios):
         session = await asyncio.wait_for(run_exploration(
             target_url=target_url, risk_areas=risk_areas, max_scenarios=max_scenarios,
             progress_callback=progress_callback, artifact_dir=settings.ARTIFACT_ROOT / run_id,
+            business_rules=[BusinessRule.model_validate(rule) for rule in RUNS[run_id].get("business_rules", [])],
             **browser_options,
         ), timeout=settings.RUN_TIMEOUT_SECONDS)
         markdown_report, json_report = write_report(session)
@@ -438,6 +454,7 @@ def enqueue_run(request, visitor_id=None, *, local=False):
         "run_id": run_id, "target_url": target_url, "status": "queued",
         "visitor_id": visitor_id,
         "browser_mode": "local" if local else "cloud",
+        "business_rules": [rule.model_dump() for rule in parse_rules(request.business_rules)],
         "total_scenarios": total, "completed_scenarios": 0, "risk_areas": risks,
         "completed_risks": [], "outcomes": {}, "current_scenario": None,
         "current_risk_area": None, "message": "Queued for testing...", "result": None, "error": None,

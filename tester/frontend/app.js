@@ -85,6 +85,12 @@ runButton.addEventListener(
 
 async function runTest(targetOverride) {
 
+    const rulesText = document.getElementById("business-rules").value;
+    if (Array.from(rulesText).length > 6000 || parseBusinessRules(rulesText).length > 20) {
+        setStatus("Enter at most 20 business rules and 6,000 characters.", true);
+        return;
+    }
+
     const url = typeof targetOverride === "string" ? targetOverride : urlInput.value.trim();
 
     if (!url) {
@@ -134,7 +140,8 @@ async function runTest(targetOverride) {
 
 
     const payload = {
-        url: url
+        url: url,
+        business_rules: rulesText,
     };
 
 
@@ -258,6 +265,7 @@ function renderResults(data) {
 
 
     const outcomes = document.getElementById("assessment-outcomes");
+    renderRuleCoverage(data.rule_coverage || []);
     outcomes.innerHTML = "";
     for (const outcome of data.outcomes || []) {
         const item = document.createElement("li");
@@ -265,6 +273,13 @@ function renderResults(data) {
             ? (outcome.hypothesis_result === "confirmed_issue" ? "Issue found" : "No issue observed")
             : (outcome.status === "not_tested" ? "Not tested" : "Inconclusive");
         item.textContent = `${formatRisk(outcome.risk_area)} — ${label}: ${outcome.reason || ""}`;
+        for (const check of outcome.navigation_checks || []) {
+            item.textContent += `\nNavigation verification: ${check.status}`;
+            for (const attempt of check.attempts || []) {
+                item.textContent += `\nAttempt ${attempt.number}: ${attempt.outcome} (${attempt.elapsed_ms} ms) — ${attempt.url_after}`;
+            }
+        }
+        if (outcome.expectation_source) item.textContent += `\nExpectation source: ${expectationText(outcome.expectation_source)}`;
         outcomes.appendChild(item);
     }
 
@@ -420,6 +435,7 @@ function createFindingCard(finding) {
 
 
     details.innerHTML = `
+        ${detailBlock("Expectation source", expectationText(finding.expectation_source))}
         ${detailBlock(
             "Expected behavior",
             finding.expected_behavior
@@ -500,9 +516,7 @@ function detailBlock(
                 ${escapeHtml(title)}
             </h3>
 
-            <p>
-                ${escapeHtml(content)}
-            </p>
+            <p>${escapeHtml(content)}</p>
         </div>
     `;
 }
@@ -993,7 +1007,7 @@ let activeLocalPair = null;
 
 async function startLocalTest(url) {
     try {
-        const payload = {url};
+        const payload = {url, business_rules: document.getElementById("business-rules").value};
         if (quickMode.checked) payload.risk_areas = ["navigation"];
         const response = await fetch("/api/local/pair", {
             method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
@@ -1074,4 +1088,62 @@ document.getElementById("cancel-local").addEventListener("click", async () => {
         document.getElementById("local-status").textContent = error.message;
     }
 });
+function expectationText(source) {
+    if (!source) return "Not recorded (legacy result)";
+    const labels = {user_rule: "User-provided business rule", observed_ui: "Observed page constraint",
+        runtime_evidence: "Runtime evidence", general_expectation: "General expectation (inferred)",
+        unspecified: "Not recorded (legacy result)"};
+    return [labels[source.kind] || "Not recorded", ...(source.rules || []).map(rule =>
+        `${rule.id} · input line ${rule.line}: ${rule.text}`), source.explanation || ""].filter(Boolean).join("\n");
+}
+
+function renderRuleCoverage(rules) {
+    document.getElementById("rule-coverage-panel").classList.toggle("hidden", !rules.length);
+    const list = document.getElementById("rule-coverage-list");
+    list.replaceChildren();
+    for (const rule of rules) {
+        const card = document.createElement("article");
+        card.className = "rule-summary";
+        const heading = document.createElement("h3");
+        const labels = {assessed: "Assessed (sampled)", inconclusive: "Inconclusive", not_tested: "Not tested"};
+        heading.textContent = `${rule.id} — ${labels[rule.status] || rule.status}`;
+        const text = document.createElement("p");
+        text.textContent = rule.text;
+        const source = document.createElement("p");
+        source.className = "muted";
+        source.textContent = `Source: your text · line ${rule.line}`;
+        card.append(heading, text, source);
+        const assessments = document.createElement("ul");
+        for (const assessment of rule.assessments || []) {
+            const item = document.createElement("li");
+            const outcome = assessment.status === "not_tested" ? "Not tested" :
+                assessment.hypothesis_result === "confirmed_issue" ? "Issue found" :
+                assessment.hypothesis_result === "no_issue" ? "No issue observed" : "Inconclusive";
+            item.textContent = `Scenario ${assessment.scenario_number}: ${assessment.name} — ${outcome}. ${assessment.reason || ""}`;
+            assessments.append(item);
+        }
+        if (!assessments.children.length) {
+            const item = document.createElement("li");
+            item.textContent = "Not tested within the selected scope and exploration budget.";
+            assessments.append(item);
+        }
+        card.append(assessments);
+        list.append(card);
+    }
+}
+
+const rulesInput = document.getElementById("business-rules");
+try { rulesInput.value = sessionStorage.getItem("testerBusinessRules") || ""; } catch { /* Storage is optional. */ }
+function previewRules() {
+    const preview = document.getElementById("business-rules-preview");
+    preview.replaceChildren();
+    parseBusinessRules(rulesInput.value).forEach(rule => {
+        const item = document.createElement("li");
+        item.textContent = `${rule.id}: ${rule.text}`;
+        preview.append(item);
+    });
+    try { sessionStorage.setItem("testerBusinessRules", rulesInput.value); } catch { /* Storage is optional. */ }
+}
+rulesInput.addEventListener("input", previewRules);
+previewRules();
 initializeDeployment();

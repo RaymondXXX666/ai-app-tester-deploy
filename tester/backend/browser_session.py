@@ -4,6 +4,7 @@ import sys
 
 from tester.backend.access import allowed_url, validate_target
 from tester.backend import settings
+from tester.backend.navigation_verifier import click_link
 
 from playwright.async_api import (
     Browser,
@@ -312,6 +313,10 @@ class BrowserSession:
                     exact=True,
                 )
 
+                if action.target.role == "link":
+                    verified = await click_link(self, action, locator)
+                    if verified is not None:
+                        return verified
                 await locator.click()
 
             elif action.action == "fill":

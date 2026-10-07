@@ -66,12 +66,31 @@ class Observation(BaseModel):
     form_controls: list[dict] = Field(default_factory=list)
 
 
+class NavigationAttempt(BaseModel):
+    number: int
+    url_before: str
+    url_after: str
+    expected_url: str
+    outcome: Literal["reached", "changed", "timeout", "http_error", "execution_error"]
+    elapsed_ms: int
+    main_document_status: int | None = None
+    detail: str = ""
+
+
+class NavigationVerification(BaseModel):
+    status: Literal["verified", "flaky", "reproduced_failure", "inconclusive"]
+    attempts: list[NavigationAttempt] = Field(default_factory=list)
+    reason: str
+
+
 class ActionResult(BaseModel):
     success: bool
 
     action: BrowserAction
 
     error: str | None = None
+
+    navigation: NavigationVerification | None = None
 
 class TestCharter(BaseModel):
     application_summary: str
@@ -86,8 +105,31 @@ class PlannerDecision(BaseModel):
 
     next_action: BrowserAction
 
+class BusinessRule(BaseModel):
+    id: str
+    text: str
+    line: int
+    source: Literal["user_text"] = "user_text"
+
+
+class ExpectationSource(BaseModel):
+    kind: Literal["user_rule", "observed_ui", "runtime_evidence", "general_expectation", "unspecified"] = "unspecified"
+    rule_ids: list[str] = Field(default_factory=list)
+    explanation: str = ""
+
+    @model_validator(mode="after")
+    def validate_references(self):
+        if (self.kind == "user_rule") != bool(self.rule_ids):
+            raise ValueError("Only user_rule expectations must reference one or more supplied rule IDs.")
+        if len(self.rule_ids) != len(set(self.rule_ids)):
+            raise ValueError("Rule references must be unique.")
+        return self
+
+
 class Finding(BaseModel):
     found: bool
+
+    expectation_source: ExpectationSource = Field(default_factory=ExpectationSource)
 
     type: Literal[
         "bug",
@@ -182,6 +224,8 @@ class TestSessionState(BaseModel):
 class TestScenario(BaseModel):
     name: str
 
+    expectation_source: ExpectationSource = Field(default_factory=ExpectationSource)
+
     risk_area: RiskArea
 
     hypothesis: str
@@ -232,6 +276,8 @@ class ActionTrace(BaseModel):
 
     error: str | None = None
 
+    navigation: NavigationVerification | None = None
+
     url_after: str
 
     evidence: list[RuntimeEvidence] = Field(
@@ -240,6 +286,8 @@ class ActionTrace(BaseModel):
 
 class ScenarioRecord(BaseModel):
     scenario_number: int
+
+    assessment_source: ExpectationSource | None = None
 
     scenario: TestScenario
 
@@ -257,6 +305,10 @@ class ScenarioRecord(BaseModel):
 
     discovery_actions: list[BrowserAction] = Field(default_factory=list)
 
+    action_traces: list[ActionTrace] = Field(default_factory=list)
+
+    discovery_traces: list[ActionTrace] = Field(default_factory=list)
+
     final_url: str | None = None
 
     final_screenshot_path: str | None = None
@@ -270,6 +322,8 @@ class ScenarioRecord(BaseModel):
 
 class ScenarioSessionState(BaseModel):
     application_url: str
+
+    business_rules: list[BusinessRule] = Field(default_factory=list)
 
     artifact_dir: str | None = None
 

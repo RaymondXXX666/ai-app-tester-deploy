@@ -69,6 +69,13 @@
 
             </div>
 
+            <div class="business-rules-input">
+                <label for="business-rules">Business rules <span class="muted">(optional)</span></label>
+                <textarea id="business-rules" rows="4" maxlength="6000" aria-describedby="business-rules-help" placeholder="A booking must contain between 1 and 6 guests.&#10;Booking dates must not be in the past."></textarea>
+                <p id="business-rules-help">Up to 20 rules / 6,000 characters. For multi-line rules, start each rule with •, - or a number (1.); following lines stay in that rule. Without list markers, each non-empty line is a rule. Check the R1, R2… preview before testing. Only selected scenarios are tested; quick mode checks navigation only.</p>
+                <ol id="business-rules-preview" aria-label="Rules to include in this test"></ol>
+            </div>
+
             <div class="dev-options">
 
                 <label id="authorization-panel" class="hidden">
@@ -98,7 +105,7 @@
             <p>Enter a localhost URL above. A local connector runs the test browser on your computer; AI planning and your trial allowance stay on this website. No API key or public tunnel is needed.</p>
             <ol>
                 <li><a href="/static/downloads/ai-app-tester-local.zip" download>Download the local connector</a> and extract the ZIP. Requires Python 3.10 or newer.</li>
-                <li>Open a terminal in the extracted <code>ai-app-tester-local</code> folder. Run <code>python3 start.py</code> on macOS/Linux, or <code>py -3 start.py</code> on Windows. First launch installs dependencies and Chromium.</li>
+                <li>Open a terminal in the extracted <code>ai-app-tester-local</code> folder. Run <code>python3 start.py</code> on macOS/Linux, or <code>py -3 start.py</code> on Windows. First launch installs dependencies and Chromium. Already have Google Chrome? Add <code>--browser chrome</code> to skip the Chromium download.</li>
                 <li>Keep your app running, enter its URL above, confirm permission, and click <strong>Run AI Test</strong>. Paste the connection code into the terminal and type <code>TEST</code> after reviewing the address.</li>
             </ol>
             <p>Page text, form details, screenshots and results are uploaded to our cloud service; page observations are processed by AI. Tests may create records. This version permits only the exact localhost origin you confirm; other ports, external assets and WebSockets are blocked.</p>
@@ -179,6 +186,12 @@
             id="results"
             class="results hidden"
         >
+
+            <section id="rule-coverage-panel" class="rule-coverage-panel hidden" aria-labelledby="rule-coverage-heading">
+                <h2 id="rule-coverage-heading">Business rules and coverage</h2>
+                <p>These are your supplied expectations. Assessed means a sampled scenario completed, not that the entire rule passed.</p>
+                <div id="rule-coverage-list"></div>
+            </section>
 
             <div class="summary-grid">
 
@@ -295,6 +308,7 @@
 
 
     <script src="/static/timeline.js"></script>
+    <script src="/static/business-rules.js"></script>
     <script src="/static/app.js"></script>
 
 </body>
